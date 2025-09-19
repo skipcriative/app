@@ -3,15 +3,20 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/
 import { Button } from './ui/button';
 import { Textarea } from './ui/textarea';
 import { Badge } from './ui/badge';
-import { Copy, MessageSquare, Briefcase, Users, CheckCircle } from 'lucide-react';
+import { Copy, MessageSquare, Briefcase, Users, CheckCircle, Clock, Sparkles } from 'lucide-react';
 import { useToast } from '../hooks/use-toast';
-import { getMockResponse } from '../utils/mockData';
+import axios from 'axios';
+
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const API = `${BACKEND_URL}/api`;
 
 const CorporateTranslator = () => {
   const [situation, setSituation] = useState('');
   const [responses, setResponses] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [copiedIndex, setCopiedIndex] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [showHistory, setShowHistory] = useState(false);
   const { toast } = useToast();
 
   const handleGenerate = async () => {
@@ -24,18 +29,53 @@ const CorporateTranslator = () => {
       return;
     }
 
+    if (situation.trim().length < 5) {
+      toast({
+        title: "Muito curto",
+        description: "A situação deve ter pelo menos 5 caracteres.", 
+        variant: "destructive"
+      });
+      return;
+    }
+
     setIsLoading(true);
     
-    // Simulate API call with mock data
-    setTimeout(() => {
-      const mockResponses = getMockResponse();
-      setResponses(mockResponses);
-      setIsLoading(false);
+    try {
+      const response = await axios.post(`${API}/situations/generate`, {
+        situation: situation.trim(),
+        generate_ai_responses: true
+      });
+      
+      setResponses(response.data.responses || []);
       toast({
         title: "Respostas geradas!",
-        description: "Suas opções corporativas estão prontas para uso.",
+        description: `${response.data.responses.length} opções corporativas criadas com sucesso.`,
       });
-    }, 1500);
+    } catch (error) {
+      console.error('Erro ao gerar respostas:', error);
+      toast({
+        title: "Erro",
+        description: "Falha ao gerar respostas. Tente novamente.",
+        variant: "destructive"
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const loadHistory = async () => {
+    try {
+      const response = await axios.get(`${API}/situations/history?limit=10`);
+      setHistory(response.data.history || []);
+      setShowHistory(true);
+    } catch (error) {
+      console.error('Erro ao carregar histórico:', error);
+      toast({
+        title: "Erro",
+        description: "Falha ao carregar histórico.",
+        variant: "destructive"
+      });
+    }
   };
 
   const copyToClipboard = async (text, index) => {
@@ -56,6 +96,14 @@ const CorporateTranslator = () => {
     }
   };
 
+  const getCategoryIcon = (category) => {
+    return category === 'ai_enhanced' ? <Sparkles className="h-4 w-4" /> : <MessageSquare className="h-4 w-4" />;
+  };
+
+  const getCategoryColor = (category) => {
+    return category === 'ai_enhanced' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700';
+  };
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-gray-100">
       {/* Header */}
@@ -73,6 +121,16 @@ const CorporateTranslator = () => {
             <p className="text-lg text-slate-600 max-w-2xl mx-auto">
               Transforme situações do dia a dia em respostas corporativas diplomáticas e profissionais
             </p>
+            <div className="flex justify-center mt-4 space-x-4">
+              <Button
+                variant="outline"
+                onClick={loadHistory}
+                className="hover:bg-slate-50"
+              >
+                <Clock className="mr-2 h-4 w-4" />
+                Ver Histórico
+              </Button>
+            </div>
           </div>
         </div>
       </div>
@@ -96,21 +154,66 @@ const CorporateTranslator = () => {
               value={situation}
               onChange={(e) => setSituation(e.target.value)}
               className="min-h-32 text-base border-slate-300 focus:border-slate-500"
+              maxLength={1000}
             />
             <div className="flex justify-between items-center mt-4">
               <div className="text-sm text-slate-500">
-                {situation.length}/500 caracteres
+                {situation.length}/1000 caracteres
               </div>
               <Button 
                 onClick={handleGenerate}
                 disabled={isLoading}
                 className="bg-slate-900 hover:bg-slate-800 transition-colors duration-200 px-8"
               >
-                {isLoading ? 'Gerando...' : 'Gerar Respostas'}
+                {isLoading ? (
+                  <>
+                    <Sparkles className="mr-2 h-4 w-4 animate-spin" />
+                    Gerando...
+                  </>
+                ) : (
+                  'Gerar Respostas'
+                )}
               </Button>
             </div>
           </CardContent>
         </Card>
+
+        {/* History Section */}
+        {showHistory && (
+          <Card className="mb-8 shadow-lg border-0">
+            <CardHeader className="bg-gradient-to-r from-slate-50 to-gray-50 border-b">
+              <CardTitle className="flex items-center justify-between">
+                <div className="flex items-center">
+                  <Clock className="mr-2 h-5 w-5 text-slate-700" />
+                  <span className="text-slate-900">Histórico Recente</span>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowHistory(false)}
+                >
+                  Fechar
+                </Button>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-6">
+              {history.length === 0 ? (
+                <p className="text-slate-600 text-center py-4">Nenhum histórico encontrado.</p>
+              ) : (
+                <div className="space-y-3 max-h-64 overflow-y-auto">
+                  {history.map((item, index) => (
+                    <div key={index} className="p-3 bg-slate-50 rounded-lg border-l-4 border-slate-400">
+                      <p className="text-sm text-slate-800 font-medium">{item.situation}</p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        {new Date(item.created_at).toLocaleDateString('pt-BR')} - {item.responses.length} respostas geradas
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {/* Results Section */}
         {responses.length > 0 && (
@@ -130,11 +233,16 @@ const CorporateTranslator = () => {
                   <CardTitle className="flex items-center justify-between">
                     <div className="flex items-center">
                       <Users className="mr-2 h-5 w-5 text-slate-700" />
-                      <span className="text-slate-900">Opção {index + 1}</span>
+                      <span className="text-slate-900">{response.type}</span>
                     </div>
-                    <Badge variant="secondary" className="bg-slate-100 text-slate-700">
-                      {response.type}
-                    </Badge>
+                    <div className="flex items-center space-x-2">
+                      <Badge variant="secondary" className={getCategoryColor(response.category)}>
+                        {getCategoryIcon(response.category)}
+                        <span className="ml-1">
+                          {response.category === 'ai_enhanced' ? 'IA Personalizada' : 'Padrão'}
+                        </span>
+                      </Badge>
+                    </div>
                   </CardTitle>
                   <CardDescription className="text-slate-600">
                     {response.description}
@@ -177,7 +285,7 @@ const CorporateTranslator = () => {
         )}
 
         {/* Features Section */}
-        {responses.length === 0 && (
+        {responses.length === 0 && !showHistory && (
           <div className="grid md:grid-cols-3 gap-6 mt-12">
             <Card className="text-center border-0 shadow-md hover:shadow-lg transition-shadow duration-300">
               <CardContent className="p-6">
@@ -194,11 +302,11 @@ const CorporateTranslator = () => {
             <Card className="text-center border-0 shadow-md hover:shadow-lg transition-shadow duration-300">
               <CardContent className="p-6">
                 <div className="bg-slate-100 rounded-full p-4 w-16 h-16 mx-auto mb-4 flex items-center justify-center">
-                  <Users className="h-8 w-8 text-slate-700" />
+                  <Sparkles className="h-8 w-8 text-slate-700" />
                 </div>
-                <h3 className="font-semibold text-slate-900 mb-2">Múltiplas Opções</h3>
+                <h3 className="font-semibold text-slate-900 mb-2">IA Personalizada</h3>
                 <p className="text-slate-600 text-sm">
-                  Diferentes abordagens para você escolher a mais adequada
+                  Respostas geradas por IA adaptadas à sua situação específica
                 </p>
               </CardContent>
             </Card>
